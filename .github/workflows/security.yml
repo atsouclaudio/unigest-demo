@@ -1,0 +1,74 @@
+# Pipeline DevSecOps de UniGest : lancé AUTOMATIQUEMENT à chaque push et pull request
+name: security
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"      # et aussi chaque lundi à 6 h (UTC)
+
+permissions:
+  contents: read             # le pipeline n'a que le droit de lecture
+
+jobs:
+  secu:                      # nom du contrôle à rendre obligatoire sur GitHub
+    runs-on: ubuntu-latest
+    steps:
+      - name: Récupérer le code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0     # tout l'historique, pour gitleaks
+
+      - name: Installer Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dépendances
+        run: pip install -r requirements.txt semgrep
+
+      # "if: !cancelled()" = le contrôle s'exécute même si un précédent a échoué
+      - name: "1. Secrets (gitleaks)"
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD":/repo zricethezav/gitleaks:latest detect --source /repo --no-banner
+
+      - name: "2. Code : injection SQL (Semgrep)"
+        if: ${{ !cancelled() }}
+        run: semgrep --config semgrep.yml --error app/
+
+      - name: "3. Conteneur (Trivy)"
+        if: ${{ !cancelled() }}
+        run: docker run --rm -v "$PWD":/src aquasec/trivy:latest config --exit-code 1 --severity HIGH,CRITICAL /src
+
+      - name: "4. Revue des droits dans les migrations"
+        if: ${{ !cancelled() }}
+        run: |
+          ! grep -rniE --include='*.py' 'GRANT ALL|WITH GRANT OPTION|GRANT SUPER' migrations/
+
+      - name: "5. Données de test fictives"
+        if: ${{ !cancelled() }}
+        run: python scripts/verifier_donnees.py
+
+      - name: "6. Démarrer une base MySQL jetable"
+        if: ${{ !cancelled() }}
+        run: |
+          # Mots de passe tirés au hasard à chaque exécution : rien n'est écrit dans Git
+          ADMIN=$(openssl rand -hex 16); APP=$(openssl rand -hex 16)
+          echo "DB_ADMIN_PASSWORD=$ADMIN" >> "$GITHUB_ENV"
+          echo "DB_PASSWORD=$APP" >> "$GITHUB_ENV"
+          docker run -d --name mysql -p 3306:3306 \
+            -e MYSQL_ROOT_PASSWORD="$ADMIN" -e MYSQL_DATABASE=univ_ges mysql:8.4
+          # Attendre que MySQL réponde (2 minutes au maximum)
+          for i in $(seq 60); do
+            docker exec mysql mysqladmin ping -h127.0.0.1 --silent && break
+            sleep 2
+          done
+          docker exec -e MYSQL_PWD="$ADMIN" mysql mysql -uroot \
+            -e "CREATE USER 'app_unigest'@'%' IDENTIFIED BY '$APP'"
+
+      - name: "7. Migrations versionnées (Alembic)"
+        if: ${{ !cancelled() }}
+        run: alembic upgrade head
+
+      - name: "8. Tests de sécurité (pytest)"
+        if: ${{ !cancelled() }}
+        run: pytest -v

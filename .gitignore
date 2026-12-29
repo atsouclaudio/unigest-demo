@@ -1,0 +1,5 @@
+# Fichiers à ne JAMAIS versionner
+.env
+__pycache__/
+*.pyc
+.pytest_cache/

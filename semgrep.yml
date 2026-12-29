@@ -1,0 +1,12 @@
+# Règle SAST : interdit de construire une requête SQL avec du texte collé
+rules:
+  - id: sql-construit-par-concatenation
+    languages: [python]
+    severity: ERROR
+    message: "Requête SQL construite à la main : utiliser des paramètres %s."
+    pattern-either:
+      - pattern: $C.execute(f"...")
+      - pattern: $C.execute("..." + $X)
+      - pattern: $C.execute("..." % $X)
+    paths:
+      include: [app/]

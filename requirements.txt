@@ -1,0 +1,6 @@
+# Versions figées : la CI installe toujours la même chose
+alembic==1.13.3
+SQLAlchemy==2.0.36
+PyMySQL==1.1.1
+cryptography==43.0.3   # requis par MySQL 8 pour l'authentification
+pytest==8.3.3
