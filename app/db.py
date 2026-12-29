@@ -1,22 +1,19 @@
-"""Couche d'accès aux données de UniGest (VERSION VULNÉRABLE)."""
+"""Couche d'accès aux données de UniGest (VERSION CORRIGÉE)."""
 import os
 import pymysql
-
-# ❌ FAILLE 1 : mot de passe écrit en dur (valeur fictive pour la démo)
-DB_PASSWORD = "xK9mQ2vL8pR4tZ7wN"
 
 
 def get_conn():
     return pymysql.connect(
         host=os.environ.get("DB_HOST", "127.0.0.1"),
-        user="app_unigest",
-        password=os.environ.get("DB_PASSWORD", DB_PASSWORD),
+        user="app_unigest",                      # compte limité, pas root
+        password=os.environ["DB_PASSWORD"],      # ✅ le secret vient de l'environnement
         database="univ_ges",
     )
 
 
 def chercher_etudiant(conn, nom):
     with conn.cursor() as cur:
-        # ❌ FAILLE 2 : injection SQL, la saisie est collée dans la requête
-        cur.execute(f"SELECT matricule, nom, prenom FROM etudiants WHERE nom = '{nom}'")
+        # ✅ requête paramétrée : la saisie reste une donnée, jamais du SQL
+        cur.execute("SELECT matricule, nom, prenom FROM etudiants WHERE nom = %s", (nom,))
         return list(cur.fetchall())
